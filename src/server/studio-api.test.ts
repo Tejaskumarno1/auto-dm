@@ -7,6 +7,8 @@ import {
   studioDraftSchema,
   studioRuleData,
   parseStudioInput,
+  safeStudioMediaUrl,
+  studioMediaTitle,
 } from "./studio-api";
 const fixture = vi.hoisted(() => ({
   getSetting: vi.fn(),
@@ -16,6 +18,11 @@ const fixture = vi.hoisted(() => ({
   campaigns: vi.fn(),
   detail: vi.fn(),
   edit: vi.fn(),
+  media: vi.fn(),
+  analytics: vi.fn(),
+  activity: vi.fn(),
+  addRule: vi.fn(),
+  rename: vi.fn(),
 }));
 vi.mock("@/server/settings", () => ({ getSetting: fixture.getSetting }));
 vi.mock("@/server/repos/studio", () => ({
@@ -25,8 +32,13 @@ vi.mock("@/server/repos/studio", () => ({
   studioCreateDraft: fixture.create,
   studioEditDraft: fixture.edit,
   studioSetCampaignActive: fixture.active,
+  studioMedia: fixture.media,
+  studioAnalytics: fixture.analytics,
+  studioActivity: fixture.activity,
+  studioAddRule: fixture.addRule,
+  studioRename: fixture.rename,
 }));
-import { GET, POST } from "@/app/api/v1/studio/[[...path]]/route";
+import { GET, POST, PATCH } from "@/app/api/v1/studio/[[...path]]/route";
 const obj = {
   name: "Example reel",
   accountExternalId: "1234",
@@ -66,14 +78,41 @@ describe("dedicated Studio integration", () => {
     const ids = studioDraftIds("account-a", obj.mediaId);
     expect(ids.campaignId).not.toBe(ids.ruleId);
   });
-  it("rejects follow-gate and any-comment rules from Studio", () => {
+  it("rejects follow-gate, accepts any with no keywords, validates bounds", () => {
     expect(
       studioDraftSchema.safeParse({ ...obj, rule: { ...obj.rule, followGateEnabled: true } }).success,
     ).toBe(false);
-    expect(studioDraftSchema.safeParse({ ...obj, rule: { ...obj.rule, matchMode: "any" } }).success).toBe(
+    const data = studioRuleData(
+      parseStudioInput(studioDraftSchema, {
+        ...obj,
+        rule: { ...obj.rule, matchMode: "any", keywords: [], priority: 22, isActive: false },
+      }).rule!,
+    );
+    expect(data).toMatchObject({
+      followGateEnabled: false,
+      matchMode: "any",
+      keywords: [],
+      priority: 22,
+      isActive: false,
+    });
+    expect(studioDraftSchema.safeParse({ ...obj, rule: { ...obj.rule, priority: 1001 } }).success).toBe(
       false,
     );
-    expect(studioRuleData(parseStudioInput(studioDraftSchema, obj).rule).followGateEnabled).toBe(false);
+    expect(
+      studioDraftSchema.safeParse({
+        name: obj.name,
+        accountExternalId: obj.accountExternalId,
+        mediaId: obj.mediaId,
+        mediaCursor: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      studioDraftSchema.safeParse({
+        name: obj.name,
+        accountExternalId: obj.accountExternalId,
+        mediaId: obj.mediaId,
+      }).success,
+    ).toBe(false);
   });
   it("rejects n8n-style keys without touching repo", async () => {
     fixture.status.mockClear();
@@ -107,6 +146,87 @@ describe("dedicated Studio integration", () => {
     );
     expect(status.status).toBe(422);
     expect(fixture.active).not.toHaveBeenCalled();
+  });
+  it("bounds media, analytics and activity and forwards only authenticated requests", async () => {
+    fixture.getSetting.mockResolvedValue(key.digest);
+    fixture.media.mockResolvedValue({ items: [], nextCursor: null });
+    fixture.analytics.mockResolvedValue({ days: 7 });
+    fixture.activity.mockResolvedValue({ items: [], hasMore: false });
+    expect((await GET(request("media?cursor=abc%2Bxyz"), context(["media"]))).status).toBe(200);
+    expect(fixture.media).toHaveBeenCalledWith("abc+xyz");
+    expect((await GET(request("media?cursor=" + "x".repeat(2049)), context(["media"]))).status).toBe(422);
+    expect((await GET(request("analytics?days=30"), context(["analytics"]))).status).toBe(200);
+    expect(fixture.analytics).toHaveBeenCalledWith(30);
+    expect((await GET(request("analytics?days=90"), context(["analytics"]))).status).toBe(422);
+    expect((await GET(request("activity?offset=50&status=skipped"), context(["activity"]))).status).toBe(200);
+    expect(fixture.activity).toHaveBeenCalledWith(50, "skipped");
+    expect((await GET(request("activity?offset=-1"), context(["activity"]))).status).toBe(422);
+    expect((await GET(request("activity?status=private"), context(["activity"]))).status).toBe(422);
+  });
+  it("allows only safe Meta media URLs and strips permalink query", () => {
+    expect(safeStudioMediaUrl("https://scontent.cdninstagram.com/a.jpg?x=2", "thumbnail")).toContain(
+      "cdninstagram.com",
+    );
+    for (const u of [
+      "http://cdninstagram.com/a",
+      "https://cdninstagram.com.evil.test/a",
+      "https://user:pass@cdninstagram.com/a",
+      "https://cdninstagram.com/a?access_token=SECRET",
+    ])
+      expect(safeStudioMediaUrl(u, "thumbnail")).toBeNull();
+    expect(safeStudioMediaUrl("https://www.instagram.com/reel/abc/?igsh=x", "permalink")).toBe(
+      "https://www.instagram.com/reel/abc/",
+    );
+    expect(studioMediaTitle("  Example title\nMore", "VIDEO")).toBe("Example title");
+  });
+  it("authorizes paused rule and name mutations through narrow endpoints", async () => {
+    fixture.getSetting.mockResolvedValue(key.digest);
+    fixture.addRule.mockResolvedValue({ rule: {} });
+    fixture.rename.mockResolvedValue({ campaign: {} });
+    const id = studioDraftIds("a", "1").campaignId;
+    const r = await POST(
+      request("campaigns/" + id + "/rules", "POST", {
+        rule: { ...obj.rule, matchMode: "any", keywords: [] },
+      }),
+      context(["campaigns", id, "rules"]),
+    );
+    expect(r.status).toBe(200);
+    expect(
+      (
+        await PATCH(
+          request("campaigns/" + id + "/name", "PATCH", { name: "Renamed" }),
+          context(["campaigns", id, "name"]),
+        )
+      ).status,
+    ).toBe(200);
+    expect(fixture.rename).toHaveBeenCalledWith(id, "Renamed");
+  });
+  it("tests actual canonical matching and templates without Meta or mutations", async () => {
+    fixture.getSetting.mockResolvedValue(key.digest);
+    const rule = {
+      ...obj.rule,
+      keywords: ["café"],
+      matchMode: "exact",
+      dmMessage: "Hi {username}! Your {keyword}.",
+      publicReplies: ["Sent to {username}!"],
+    };
+    const result = await POST(
+      request("test", "POST", { rule, text: "CAFE!!!", username: "demo" }),
+      context(["test"]),
+    );
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({
+      matched: true,
+      keyword: "café",
+      publicReply: "Sent to demo!",
+      dmMessage: "Hi demo! Your café.",
+    });
+    const any = { ...rule, matchMode: "any", keywords: [] };
+    const reply = await POST(
+      request("test", "POST", { rule: any, text: "anything", isReply: true }),
+      context(["test"]),
+    );
+    expect(await reply.json()).toMatchObject({ matched: false, dmMessage: null });
   });
   it("does not expose a send or webhook endpoint", async () => {
     fixture.getSetting.mockResolvedValue(key.digest);

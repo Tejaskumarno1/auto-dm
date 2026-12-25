@@ -9,6 +9,10 @@ import {
   studioDraftSchema,
   studioEditSchema,
   studioStateSchema,
+  studioTestSchema,
+  studioTestComment,
+  studioAddRuleSchema,
+  studioNameSchema,
   studioBearerLooksValid,
   verifyStudioBearer,
 } from "@/server/studio-api";
@@ -19,6 +23,12 @@ import {
   studioEditDraft,
   studioSetCampaignActive,
   studioStatus,
+  studioMedia,
+  studioAnalytics,
+  studioActivity,
+  studioAddRule,
+  studioRename,
+  type StudioActivityStatus,
 } from "@/server/repos/studio";
 
 export const runtime = "nodejs";
@@ -30,7 +40,7 @@ async function readBody(req: NextRequest): Promise<unknown> {
   if (!(req.headers.get("content-type") ?? "").startsWith("application/json"))
     throw new AppError("VALIDATION", "Expected JSON");
   const raw = await req.text();
-  if (raw.length > 16000) throw new AppError("VALIDATION", "Payload too large");
+  if (raw.length > 45000) throw new AppError("VALIDATION", "Payload too large");
   try {
     return JSON.parse(raw);
   } catch {
@@ -45,7 +55,30 @@ async function route(req: NextRequest, ctx: Ctx) {
     const path = (await ctx.params).path ?? [];
     let result: unknown;
     if (req.method === "GET" && path.length === 1 && path[0] === "status") result = await studioStatus();
-    else if (path[0] === "campaigns" && path.length === 1 && req.method === "GET") {
+    else if (req.method === "POST" && path.length === 1 && path[0] === "test")
+      result = studioTestComment(parseStudioInput(studioTestSchema, await readBody(req)));
+    else if (req.method === "GET" && path.length === 1 && path[0] === "media") {
+      const cursor = req.nextUrl.searchParams.get("cursor");
+      if (cursor !== null && (cursor.length === 0 || cursor.length > 2048))
+        throw new AppError("VALIDATION", "Invalid media cursor");
+      result = await studioMedia(cursor);
+    } else if (req.method === "GET" && path.length === 1 && path[0] === "analytics") {
+      const days = req.nextUrl.searchParams.get("days") ?? "7";
+      if (days !== "7" && days !== "30") throw new AppError("VALIDATION", "Choose 7 or 30 days");
+      result = await studioAnalytics(days === "7" ? 7 : 30);
+    } else if (req.method === "GET" && path.length === 1 && path[0] === "activity") {
+      const offset = Number(req.nextUrl.searchParams.get("offset") ?? 0),
+        status = req.nextUrl.searchParams.get("status");
+      if (
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        offset > 10000 ||
+        (status !== null &&
+          !["sent", "skipped", "failed", "partial", "received", "processing"].includes(status))
+      )
+        throw new AppError("VALIDATION", "Invalid activity filters");
+      result = await studioActivity(offset, status === null ? undefined : (status as StudioActivityStatus));
+    } else if (path[0] === "campaigns" && path.length === 1 && req.method === "GET") {
       const offset = Number(req.nextUrl.searchParams.get("offset") ?? 0);
       if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10000)
         throw new AppError("VALIDATION", "Invalid offset");
@@ -58,6 +91,16 @@ async function route(req: NextRequest, ctx: Ctx) {
       result = await studioEditDraft(
         parseStudioInput(idSchema, path[1]),
         parseStudioInput(studioEditSchema, await readBody(req)),
+      );
+    else if (path[0] === "campaigns" && path.length === 3 && path[2] === "rules" && req.method === "POST")
+      result = await studioAddRule(
+        parseStudioInput(idSchema, path[1]),
+        parseStudioInput(studioAddRuleSchema, await readBody(req)).rule,
+      );
+    else if (path[0] === "campaigns" && path.length === 3 && path[2] === "name" && req.method === "PATCH")
+      result = await studioRename(
+        parseStudioInput(idSchema, path[1]),
+        parseStudioInput(studioNameSchema, await readBody(req)).name,
       );
     else if (path[0] === "campaigns" && path.length === 3 && path[2] === "status" && req.method === "POST")
       result = await studioSetCampaignActive(
