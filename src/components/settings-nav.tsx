@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import Link, { useLinkStatus } from "next/link";
-import { Info, KeyRound, Loader2, Settings2, Workflow } from "lucide-react";
+import { Info, KeyRound, Link2, Loader2, Settings2, Workflow } from "lucide-react";
 import { InstagramIcon } from "@/components/icons";
 import type { SettingsTab } from "@/server/dashboard-data";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ const SECTIONS = [
   { tab: "instagram", label: "Instagram", icon: InstagramIcon },
   { tab: "processing", label: "Processing", icon: Settings2 },
   { tab: "n8n", label: "n8n", icon: Workflow },
+  { tab: "studio", label: "Studio", icon: Link2 },
   { tab: "about", label: "About", icon: Info },
 ] as const;
 

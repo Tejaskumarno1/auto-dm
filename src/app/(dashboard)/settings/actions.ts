@@ -22,7 +22,8 @@ import { AppError } from "@/server/errors";
 import { disconnectAccount, getAccessToken, getActiveAccount } from "@/server/instagram/account";
 import { subscribeAndRecord } from "@/server/instagram/oauth";
 import { logger } from "@/server/log";
-import { ensureVerifyToken, setSetting } from "@/server/settings";
+import { deleteSetting, ensureVerifyToken, setSetting } from "@/server/settings";
+import { generateStudioKey } from "@/server/studio-api";
 
 const log = logger("settings");
 const authLog = logger("auth");
@@ -220,6 +221,28 @@ export const saveTimeZoneAction = authedAction(
     await setSetting("general.timezone", timeZone);
     log.info("timezone.saved", { timeZone });
     revalidatePath("/", "layout");
+    return ok();
+  },
+);
+
+export const generateStudioKeyAction = authedAction(
+  "settings",
+  "studio_key_generate",
+  z.object({ confirm: z.literal(true) }),
+  async () => {
+    const created = generateStudioKey();
+    await setSetting("studio.apiKeyHash", created.digest);
+    revalidatePath("/settings");
+    return ok({ key: created.key });
+  },
+);
+export const revokeStudioKeyAction = authedAction(
+  "settings",
+  "studio_key_revoke",
+  z.object({ confirm: z.literal(true) }),
+  async () => {
+    await deleteSetting("studio.apiKeyHash");
+    revalidatePath("/settings");
     return ok();
   },
 );

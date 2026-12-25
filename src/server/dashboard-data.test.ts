@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
+  getSetting: vi.fn(),
   getActiveAccount: vi.fn(),
   getCampaign: vi.fn(),
   listApiKeys: vi.fn(),
   hasAnyDelivery: vi.fn(),
 }));
-vi.mock("@/server/settings", () => ({ getSettings: mocks.getSettings }));
+vi.mock("@/server/settings", () => ({ getSettings: mocks.getSettings, getSetting: mocks.getSetting }));
 vi.mock("@/server/instagram/account", () => ({ getActiveAccount: mocks.getActiveAccount }));
 vi.mock("@/server/repos/campaigns", () => ({ getCampaign: mocks.getCampaign }));
 vi.mock("@/server/api-keys", () => ({ listApiKeys: mocks.listApiKeys }));
@@ -47,6 +48,15 @@ describe("selective dashboard settings reads", () => {
     expect(data.anyDelivery).toBe(true);
     expect(data.meta?.appSecretConfigured).toBe(true);
     expect(JSON.stringify(data.meta)).not.toContain("sensitive-test-secret");
+  });
+
+  it("Studio only reads its own encrypted key configured flag", async () => {
+    mocks.getSetting.mockResolvedValue("secret-digest");
+    const data = await loadSettingsPageData("studio", false);
+    expect(data.studioKeyConfigured).toBe(true);
+    expect(mocks.getSetting).toHaveBeenCalledWith("studio.apiKeyHash");
+    expect(mocks.listApiKeys).not.toHaveBeenCalled();
+    expect(JSON.stringify(data)).not.toContain("secret-digest");
   });
 
   it("loads just the API keys for n8n beyond shared settings", async () => {

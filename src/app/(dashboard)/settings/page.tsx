@@ -15,6 +15,7 @@ import { ProcessingTab } from "./processing-tab";
 import { RetentionCard } from "./retention-card";
 import { TimeZoneCard } from "./timezone-card";
 import { N8nTab } from "./n8n-tab";
+import { StudioTab } from "./studio-tab";
 import { AboutTab, AboutTabSkeleton, AboutUpdateMarker } from "./about-tab";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -42,7 +43,7 @@ export default async function SettingsPage({
   const instagram = tab === "instagram";
   // Hidden Radix panels are still evaluated on the server if passed as children.
   // Render only the selected panel, so Account never waits on unrelated services.
-  const { settings, account, meta, apiKeys, anyDelivery } = await loadSettingsPageData(
+  const { settings, account, meta, apiKeys, anyDelivery, studioKeyConfigured } = await loadSettingsPageData(
     tab,
     sp.connected === "1",
   );
@@ -154,6 +155,7 @@ export default async function SettingsPage({
             <N8nTab keys={apiKeys} appUrl={base} mode={settings["processing.mode"] ?? "webhook"} />
           </section>
         ) : null}
+        {tab === "studio" ? <StudioTab configured={studioKeyConfigured} /> : null}
         {tab === "about" ? (
           <section aria-label="About">
             <Suspense fallback={<AboutTabSkeleton />}>

@@ -18,10 +18,15 @@ import { settings } from "./db/schema";
  */
 export const SETTINGS = {
   /** Meta app used for Instagram API with Unified Login. */
+  /** Dedicated Studio bearer digest, encrypted and never included in public settings. */
+  "studio.apiKeyHash": { schema: z.string().regex(/^[a-f0-9]{64}$/), secret: true },
   "meta.appId": { schema: z.string().regex(/^\d{5,25}$/, "Must be a numeric app id"), secret: false },
   "meta.appSecret": { schema: z.string().min(16).max(128), secret: true },
   /** Facebook Login for Business configuration selected in Meta's Unified Login setup. */
-  "meta.configId": { schema: z.string().regex(/^\d{5,30}$/, "Must be a numeric configuration id"), secret: false },
+  "meta.configId": {
+    schema: z.string().regex(/^\d{5,30}$/, "Must be a numeric configuration id"),
+    secret: false,
+  },
   /** Token Meta echoes back when verifying the webhook subscription. Auto-generated. */
   "webhook.verifyToken": { schema: z.string().min(16).max(128), secret: true },
   /** Result of the last Instagram account `/subscribed_apps` call (Connect or manual retry). Diagnostics only. */

@@ -5,7 +5,7 @@ import { listApiKeys } from "@/server/api-keys";
 import { hasAnyDelivery } from "@/server/repos/deliveries";
 import { getActiveAccount } from "@/server/instagram/account";
 import { getCampaign } from "@/server/repos/campaigns";
-import { getSettings } from "@/server/settings";
+import { getSettings, getSetting } from "@/server/settings";
 
 /**
  * Only use these in authenticated dashboard Server Components. React cache shares a
@@ -39,7 +39,7 @@ export const getDashboardMetaSettings = cache(async () => {
   };
 });
 
-export const SETTINGS_TABS = ["account", "instagram", "processing", "n8n", "about"] as const;
+export const SETTINGS_TABS = ["account", "instagram", "processing", "n8n", "studio", "about"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** Normalise invalid and duplicate URL parameters to the account tab. */
@@ -50,12 +50,13 @@ export function resolveSettingsTab(value: unknown): SettingsTab {
 /** Load data only for the selected settings tab; caller must have authenticated. */
 export async function loadSettingsPageData(tab: SettingsTab, connectedFlash: boolean) {
   const instagram = tab === "instagram";
-  const [settings, account, meta, apiKeys, anyDelivery] = await Promise.all([
+  const [settings, account, meta, apiKeys, anyDelivery, studioKeyConfigured] = await Promise.all([
     getDashboardSettings(),
     instagram || connectedFlash ? getDashboardAccount() : null,
     instagram ? getDashboardMetaSettings() : null,
     tab === "n8n" ? listApiKeys() : [],
     instagram ? hasAnyDelivery() : false,
+    tab === "studio" ? getSetting("studio.apiKeyHash").then(Boolean) : false,
   ]);
-  return { settings, account, meta, apiKeys, anyDelivery };
+  return { settings, account, meta, apiKeys, anyDelivery, studioKeyConfigured };
 }
