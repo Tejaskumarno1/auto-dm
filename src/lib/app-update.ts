@@ -13,6 +13,8 @@ export const VERSION_CHECK_MIN_INTERVAL_MS = 60 * 1000;
 export const VERSION_POLL_INTERVAL_MS = 5 * 60 * 1000;
 /** A client navigation that has not committed after this long is treated as stuck. */
 export const NAVIGATION_WATCHDOG_MS = 10 * 1000;
+/** Settings links alone get a direct same-origin GET fallback when stalled. */
+export const SETTINGS_NAVIGATION_WATCHDOG_MS = 6 * 1000;
 
 const versionResponseSchema = z.object({
   version: z.string().max(50),
@@ -83,4 +85,33 @@ export function clientNavigationTarget(click: LinkClick): string | null {
   if (to.origin !== from.origin) return null;
   const key = navigationKey(to);
   return key === navigationKey(from) ? null : key;
+}
+
+export type SettingsFallbackMode = "assign" | "replace";
+
+/**
+ * Only a supersession-safe internal settings navigation can fall back. A changed
+ * URL is insufficient to prove the RSC panel committed: compare its server marker
+ * too. No automatic reload after a different route/redirect or completed target.
+ */
+export function settingsNavigationFallback(options: {
+  fromKey: string;
+  targetHref: string;
+  currentHref: string;
+  renderedPanel: string | null;
+  preferredMode: SettingsFallbackMode;
+}): SettingsFallbackMode | null {
+  try {
+    const current = new URL(options.currentHref);
+    const target = new URL(options.targetHref, current);
+    if (target.origin !== current.origin || target.pathname !== "/settings") return null;
+    const currentKey = navigationKey(current);
+    const targetKey = navigationKey(target);
+    if (currentKey !== options.fromKey && currentKey !== targetKey) return null;
+    const expectedTab = target.searchParams.get("tab") || "account";
+    if (currentKey === targetKey && options.renderedPanel === expectedTab) return null;
+    return currentKey === targetKey ? "replace" : options.preferredMode;
+  } catch {
+    return null;
+  }
 }

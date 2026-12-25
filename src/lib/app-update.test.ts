@@ -5,6 +5,7 @@ import {
   navigationKey,
   parseVersionResponse,
   shouldCheckVersion,
+  settingsNavigationFallback,
   VERSION_CHECK_MIN_INTERVAL_MS,
   type LinkClick,
 } from "./app-update";
@@ -124,5 +125,56 @@ describe("clientNavigationTarget", () => {
     expect(clientNavigationTarget({ ...base, href: "mailto:hi@example.com" })).toBeNull();
     expect(clientNavigationTarget({ ...base, href: "https://app.example/dashboard#chart" })).toBeNull();
     expect(clientNavigationTarget({ ...base, href: "not a url" })).toBeNull();
+  });
+});
+
+describe("settingsNavigationFallback", () => {
+  const old = {
+    fromKey: "/settings",
+    targetHref: "https://app.example/settings?tab=instagram",
+    currentHref: "https://app.example/settings",
+    renderedPanel: "account",
+    preferredMode: "replace" as const,
+  };
+  it("opens the exact requested section when the RSC navigation never commits", () => {
+    expect(settingsNavigationFallback(old)).toBe("replace");
+  });
+  it("retries a committed URL if the server panel is still stale", () => {
+    expect(settingsNavigationFallback({ ...old, currentHref: old.targetHref })).toBe("replace");
+  });
+  it("does not reload after the correct section rendered", () => {
+    expect(
+      settingsNavigationFallback({ ...old, currentHref: old.targetHref, renderedPanel: "instagram" }),
+    ).toBeNull();
+  });
+  it("preserves back navigation for sidebar links", () => {
+    expect(
+      settingsNavigationFallback({
+        fromKey: "/dashboard",
+        currentHref: "https://app.example/dashboard",
+        targetHref: "https://app.example/settings",
+        renderedPanel: null,
+        preferredMode: "assign",
+      }),
+    ).toBe("assign");
+  });
+  it("does not add a second history entry after the destination URL commits", () => {
+    expect(
+      settingsNavigationFallback({
+        ...old,
+        preferredMode: "assign",
+        currentHref: old.targetHref,
+      }),
+    ).toBe("replace");
+  });
+  it("does not override a new navigation or sign-in redirect", () => {
+    expect(
+      settingsNavigationFallback({ ...old, currentHref: "https://app.example/settings?tab=n8n" }),
+    ).toBeNull();
+    expect(settingsNavigationFallback({ ...old, currentHref: "https://app.example/login" })).toBeNull();
+  });
+  it("never reloads an unrelated or external URL", () => {
+    expect(settingsNavigationFallback({ ...old, targetHref: "https://app.example/dashboard" })).toBeNull();
+    expect(settingsNavigationFallback({ ...old, targetHref: "https://outside.example/settings" })).toBeNull();
   });
 });

@@ -34,7 +34,7 @@ export function NavLinks({ onNavigate, touch = false }: { onNavigate?: () => voi
           <li key={href}>
             <IntentLink
               href={href}
-              prefetchShell
+              data-settings-fallback={href === "/settings" ? "assign" : undefined}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               className={cn(

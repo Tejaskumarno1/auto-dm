@@ -1,15 +1,12 @@
 import { daysUntil } from "@/lib/format";
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { Info, KeyRound, Settings2, Workflow } from "lucide-react";
-import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/page-header";
-import { UrlTabs } from "@/components/url-tabs";
+import { SettingsNav } from "@/components/settings-nav";
 import { FlashToast, type Flash } from "@/components/flash-toast";
-import { InstagramIcon } from "@/components/icons";
 import { appUrl } from "@/env";
 import { requireUser } from "@/server/auth/guard";
-import { loadSettingsPageData, resolveSettingsTab, SETTINGS_TABS } from "@/server/dashboard-data";
+import { loadSettingsPageData, resolveSettingsTab } from "@/server/dashboard-data";
 import { oauthRedirectUri } from "@/server/instagram/oauth";
 import { AccountTab } from "./account-tab";
 import { InstagramTab } from "./instagram-tab";
@@ -74,45 +71,31 @@ export default async function SettingsPage({
   const base = appUrl();
 
   return (
-    <div className="grid grid-cols-1 gap-6">
+    <div className="grid grid-cols-1 gap-6" data-settings-panel={tab}>
       <FlashToast flashes={flashes} clearParams={["connected", "error", "warning"]} />
       <PageHeader title="Settings" description="Account, Instagram connection and automation behaviour." />
-      <UrlTabs defaultValue="account" values={SETTINGS_TABS} className="gap-6">
-        <div className="overflow-x-auto">
-          <TabsList className="w-max min-w-full sm:min-w-0">
-            <TabsTrigger value="account">
-              <KeyRound className="hidden sm:block" aria-hidden /> Account
-            </TabsTrigger>
-            <TabsTrigger value="instagram">
-              <InstagramIcon className="hidden size-4 sm:block" /> Instagram
-            </TabsTrigger>
-            <TabsTrigger value="processing">
-              <Settings2 className="hidden sm:block" aria-hidden /> Processing
-            </TabsTrigger>
-            <TabsTrigger value="n8n">
-              <Workflow className="hidden sm:block" aria-hidden /> n8n
-            </TabsTrigger>
-            <TabsTrigger value="about">
-              <Info className="hidden sm:block" aria-hidden /> About
-              {tab === "about" ? (
-                <Suspense fallback={null}>
-                  <AboutUpdateMarker />
-                </Suspense>
-              ) : null}
-            </TabsTrigger>
-          </TabsList>
-        </div>
+      <SettingsNav
+        active={tab}
+        aboutMarker={
+          tab === "about" ? (
+            <Suspense fallback={null}>
+              <AboutUpdateMarker />
+            </Suspense>
+          ) : null
+        }
+      />
+      <div className="grid gap-6">
         {tab === "account" ? (
-          <TabsContent value="account">
+          <section aria-label="Account settings">
             <AccountTab
               username={user.username}
               operatorName={settings["general.operatorName"] ?? ""}
               contactEmail={settings["general.contactEmail"] ?? ""}
             />
-          </TabsContent>
+          </section>
         ) : null}
         {instagram && meta ? (
-          <TabsContent value="instagram">
+          <section aria-label="Instagram settings">
             <InstagramTab
               appId={meta.appId ?? ""}
               configId={meta.configId ?? ""}
@@ -152,10 +135,10 @@ export default async function SettingsPage({
                 subscription={meta.subscription}
               />
             </Suspense>
-          </TabsContent>
+          </section>
         ) : null}
         {tab === "processing" ? (
-          <TabsContent value="processing">
+          <section aria-label="Processing settings">
             <div className="grid gap-6">
               <ProcessingTab
                 mode={settings["processing.mode"] ?? "webhook"}
@@ -164,21 +147,21 @@ export default async function SettingsPage({
               <RetentionCard retentionDays={settings["processing.retentionDays"] ?? 365} />
               <TimeZoneCard timeZone={settings["general.timezone"] ?? "UTC"} />
             </div>
-          </TabsContent>
+          </section>
         ) : null}
         {tab === "n8n" ? (
-          <TabsContent value="n8n">
+          <section aria-label="n8n settings">
             <N8nTab keys={apiKeys} appUrl={base} mode={settings["processing.mode"] ?? "webhook"} />
-          </TabsContent>
+          </section>
         ) : null}
         {tab === "about" ? (
-          <TabsContent value="about">
+          <section aria-label="About">
             <Suspense fallback={<AboutTabSkeleton />}>
               <AboutTab timeZone={settings["general.timezone"] ?? "UTC"} />
             </Suspense>
-          </TabsContent>
+          </section>
         ) : null}
-      </UrlTabs>
+      </div>
     </div>
   );
 }

@@ -16,6 +16,9 @@ import {
   clientNavigationTarget,
   isOutdatedBuild,
   NAVIGATION_WATCHDOG_MS,
+  SETTINGS_NAVIGATION_WATCHDOG_MS,
+  settingsNavigationFallback,
+  type SettingsFallbackMode,
   navigationKey,
   parseVersionResponse,
   shouldCheckVersion,
@@ -226,9 +229,13 @@ function useNavigationWatchdog(): void {
       window.clearTimeout(timer);
       timer = window.setTimeout(fn, ms);
     };
-    const arm = (fromKey: string | null) => {
+    type SettingsRetry = { href: string; mode: SettingsFallbackMode };
+    const arm = (fromKey: string | null, settingsRetry?: SettingsRetry) => {
       const current = ++generation;
-      schedule(() => void inspect(fromKey, current), NAVIGATION_WATCHDOG_MS);
+      schedule(
+        () => void inspect(fromKey, current, settingsRetry),
+        settingsRetry ? SETTINGS_NAVIGATION_WATCHDOG_MS : NAVIGATION_WATCHDOG_MS,
+      );
     };
     // After the toast: dismiss it once the navigation finishes on its own.
     const settle = (fromKey: string | null, current: number) => {
@@ -236,12 +243,29 @@ function useNavigationWatchdog(): void {
       if (!navigationPending(fromKey)) toast.dismiss(STUCK_TOAST_ID);
       else schedule(() => settle(fromKey, current), 1000);
     };
-    const inspect = async (fromKey: string | null, current: number) => {
+    const inspect = async (fromKey: string | null, current: number, settingsRetry?: SettingsRetry) => {
       if (current !== generation) return;
       // Background tabs may pause the network: look again once the user can see the result.
       if (document.visibilityState !== "visible") {
-        schedule(() => void inspect(fromKey, current), NAVIGATION_WATCHDOG_MS);
+        schedule(() => void inspect(fromKey, current, settingsRetry), NAVIGATION_WATCHDOG_MS);
         return;
+      }
+      if (settingsRetry && fromKey !== null) {
+        const method = settingsNavigationFallback({
+          fromKey,
+          targetHref: settingsRetry.href,
+          currentHref: window.location.href,
+          renderedPanel:
+            document.querySelector("[data-settings-panel]")?.getAttribute("data-settings-panel") ?? null,
+          preferredMode: settingsRetry.mode,
+        });
+        if (method) {
+          // Only this explicitly clicked Settings link gets one ordinary document
+          // GET; no repeat timer or app-wide auto-reloads. It bypasses a stuck RSC
+          // transition and reaches the intended section, not the old URL.
+          window.location[method](settingsRetry.href);
+          return;
+        }
       }
       if (!navigationPending(fromKey)) return;
       if (process.env.NODE_ENV === "production" && CLIENT_BUILD_ID && (await checkForNewVersion())) return;
@@ -264,7 +288,12 @@ function useNavigationWatchdog(): void {
         target: anchor.getAttribute("target"),
         download: anchor.hasAttribute("download"),
       });
-      if (target) arm(navigationKey(new URL(window.location.href)));
+      if (target) {
+        const mode = anchor.getAttribute("data-settings-fallback");
+        const settingsRetry: SettingsRetry | undefined =
+          mode === "replace" || mode === "assign" ? { href: anchor.href, mode } : undefined;
+        arm(navigationKey(new URL(window.location.href)), settingsRetry);
+      }
     };
     // Back/forward: the URL has already changed, so only the skeleton check applies.
     const onPopState = () => arm(null);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 
 export type Flash = { type: "success" | "error" | "info" | "warning"; message: string; description?: string };
@@ -12,18 +12,18 @@ export type Flash = { type: "success" | "error" | "info" | "warning"; message: s
  */
 export function FlashToast({ flashes, clearParams }: { flashes: Flash[]; clearParams: string[] }) {
   const pathname = usePathname();
-  const params = useSearchParams();
   const shown = useRef(false);
 
   useEffect(() => {
     if (shown.current || flashes.length === 0) return;
     shown.current = true;
     for (const f of flashes) toast[f.type](f.message, { description: f.description });
-    const next = new URLSearchParams(params.toString());
+    if (window.location.pathname !== pathname) return;
+    const next = new URLSearchParams(window.location.search);
     clearParams.forEach((p) => next.delete(p));
     const qs = next.toString();
     window.history.replaceState(null, "", (qs ? `${pathname}?${qs}` : pathname) + window.location.hash);
-  }, [flashes, clearParams, params, pathname]);
+  }, [flashes, clearParams, pathname]);
 
   return null;
 }
