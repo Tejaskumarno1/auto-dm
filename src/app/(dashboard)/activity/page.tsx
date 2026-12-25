@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { IntentLink } from "@/components/intent-link";
 import { ChevronLeft, ChevronRight, Download, Info, MessageSquareText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -194,12 +195,12 @@ export default async function ActivityPage({
                       </TableCell>
                       <TableCell className="max-w-56">
                         {d.campaignId ? (
-                          <Link
+                          <IntentLink
                             href={`/campaigns/${d.campaignId}`}
                             className="block truncate hover:underline"
                           >
                             {d.campaignName ?? "Deleted campaign"}
-                          </Link>
+                          </IntentLink>
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}

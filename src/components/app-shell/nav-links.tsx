@@ -1,11 +1,13 @@
 "use client";
 
-import Link from "next/link";
+import { useLinkStatus } from "next/link";
+import { IntentLink } from "@/components/intent-link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
   BarChart3,
   LayoutDashboard,
+  Loader2,
   Megaphone,
   MessageSquareWarning,
   Settings,
@@ -30,8 +32,9 @@ export function NavLinks({ onNavigate, touch = false }: { onNavigate?: () => voi
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
           <li key={href}>
-            <Link
+            <IntentLink
               href={href}
+              prefetchShell
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               className={cn(
@@ -44,10 +47,24 @@ export function NavLinks({ onNavigate, touch = false }: { onNavigate?: () => voi
             >
               <Icon className={cn("size-4", active && "text-primary")} aria-hidden />
               {label}
-            </Link>
+              <NavPending />
+            </IntentLink>
           </li>
         );
       })}
     </ul>
   );
+}
+
+/** Show immediate feedback on slow networks without marking an unloaded page active. */
+function NavPending() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <>
+      <Loader2 className="ml-auto size-4 motion-safe:animate-spin" aria-hidden />
+      <span role="status" className="sr-only">
+        Loading page
+      </span>
+    </>
+  ) : null;
 }

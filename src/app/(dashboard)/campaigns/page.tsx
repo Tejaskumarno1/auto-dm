@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { IntentLink } from "@/components/intent-link";
 import { Globe, ImageOff, Megaphone, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -75,12 +76,12 @@ export default async function CampaignsPage() {
                     )}
                     <div className="min-w-0 flex-1">
                       <h2 className="truncate font-semibold">
-                        <Link
+                        <IntentLink
                           href={`/campaigns/${c.id}`}
                           className="rounded-sm outline-none after:absolute after:inset-0 after:content-[''] focus-visible:underline"
                         >
                           {c.name}
-                        </Link>
+                        </IntentLink>
                       </h2>
                       <p className="text-muted-foreground mt-0.5 line-clamp-2 text-sm">
                         {c.description ||

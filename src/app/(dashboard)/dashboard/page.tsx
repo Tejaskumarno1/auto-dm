@@ -9,14 +9,13 @@ import { PageHeader } from "@/components/page-header";
 import { FlashToast, type Flash } from "@/components/flash-toast";
 import { SectionSkeleton } from "@/components/section-skeleton";
 import { requireUser } from "@/server/auth/guard";
-import { getActiveAccount } from "@/server/instagram/account";
+import { getDashboardAccount, getDashboardMetaSettings, getDashboardTimeZone } from "@/server/dashboard-data";
 import { countCampaigns } from "@/server/repos/campaigns";
-import { hasAnyDelivery, recentDeliveries } from "@/server/repos/deliveries";
+import { recentDeliveries } from "@/server/repos/deliveries";
 import { getDashboardStats } from "@/server/repos/stats";
 import { getDailySeries } from "@/server/repos/analytics";
 import { resolveRange } from "@/lib/validation/analytics";
 import { addDaysYmd, ymdInZone } from "@/lib/timezone";
-import { getPublicSettings, getTimeZone } from "@/server/settings";
 import { startTimer, watchSections } from "@/server/diagnostics";
 import { logger } from "@/server/log";
 import {
@@ -31,16 +30,15 @@ import {
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-async function getSetupState(): Promise<SetupState> {
+async function getSetupState(recent: ReturnType<typeof recentDeliveries>): Promise<SetupState> {
   const [settings, account, anyDelivery, campaignCount] = await Promise.all([
-    getPublicSettings(),
-    getActiveAccount(),
-    hasAnyDelivery(),
+    getDashboardMetaSettings(),
+    getDashboardAccount(),
+    recent.then((rows) => rows.length > 0),
     countCampaigns(),
   ]);
   return {
-      credentials:
-        !!settings["meta.appId"].value && !!settings["meta.configId"].value && settings["meta.appSecret"].configured,
+    credentials: !!settings.appId && !!settings.configId && settings.appSecretConfigured,
     account: !!account,
     webhook: anyDelivery,
     campaign: campaignCount > 0,
@@ -57,15 +55,15 @@ export default async function DashboardPage({
   searchParams: Promise<{ welcome?: string }>;
 }) {
   const startedAt = startTimer();
-  const [, { welcome }, timeZone] = await Promise.all([requireUser(), searchParams, getTimeZone()]);
+  const [, { welcome }, timeZone] = await Promise.all([requireUser(), searchParams, getDashboardTimeZone()]);
   const now = new Date();
   const today = ymdInZone(now, timeZone);
   const twoWeeks = resolveRange({ range: "custom", from: addDaysYmd(today, -13), to: today }, now, timeZone);
 
-  const setup = getSetupState();
   const stats = getDashboardStats(now, timeZone);
   const series = getDailySeries({ range: twoWeeks });
   const recent = recentDeliveries(8);
+  const setup = getSetupState(recent);
 
   after(
     watchSections({ setup, stats, series, recent }, (info) => logger("app").warn("dashboard.slow", info), {

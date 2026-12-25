@@ -1,4 +1,6 @@
-import { getTimeZone } from "@/server/settings";
+import { Suspense } from "react";
+import { getDashboardCampaign, getDashboardTimeZone } from "@/server/dashboard-data";
+import { SectionSkeleton } from "@/components/section-skeleton";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -18,7 +20,6 @@ import { TestCommentBox } from "@/components/campaigns/test-comment";
 import { pct, resolveRange } from "@/lib/validation/analytics";
 import { formatNumber, truncate } from "@/lib/format";
 import { requireUser } from "@/server/auth/guard";
-import { getCampaign } from "@/server/repos/campaigns";
 import { campaignMediaIds } from "@/server/engine/pick";
 import { listRules } from "@/server/repos/rules";
 import { getKpis } from "@/server/repos/analytics";
@@ -29,7 +30,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { id } = await params;
   if (!UUID.test(id)) return { title: "Campaign" };
-  const c = await getCampaign(id);
+  await requireUser();
+  const c = await getDashboardCampaign(id);
   return { title: c?.name ?? "Campaign" };
 }
 
@@ -43,35 +45,10 @@ export default async function CampaignPage({
   await requireUser();
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const range = resolveRange({ range: "30d" }, new Date(), await getTimeZone());
-  const [campaign, rules, kpis, sp] = await Promise.all([
-    getCampaign(id),
-    listRules(id),
-    getKpis({ range, campaignId: id }),
-    searchParams,
-  ]);
+  const [campaign, rules, sp] = await Promise.all([getDashboardCampaign(id), listRules(id), searchParams]);
   if (!campaign) notFound();
   const state = campaignState(campaign);
   const posts = campaignMediaIds(campaign).length;
-
-  const stats = [
-    { label: "Comments", value: formatNumber(kpis.comments), sub: "last 30 days" },
-    {
-      label: "Matched",
-      value: formatNumber(kpis.matched),
-      sub: rate(pct(kpis.matched, kpis.comments), "match rate"),
-    },
-    {
-      label: "Replies sent",
-      value: formatNumber(kpis.repliesSent),
-      sub: rate(pct(kpis.repliesSent, kpis.repliesSent + kpis.repliesFailed), "success"),
-    },
-    {
-      label: "DMs sent",
-      value: formatNumber(kpis.dmsSent),
-      sub: rate(pct(kpis.dmsSent, kpis.dmsSent + kpis.dmsFailed), "success"),
-    },
-  ];
 
   return (
     <div className="grid grid-cols-1 gap-6">
@@ -120,29 +97,11 @@ export default async function CampaignPage({
         }
       />
 
-      <section aria-labelledby="campaign-stats" className="rounded-xl border">
-        <h2 id="campaign-stats" className="sr-only">
-          Performance, last 30 days
-        </h2>
-        <dl className="grid grid-cols-2 divide-y sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          {stats.map((s, i) => (
-            <div key={s.label} className={i % 2 === 1 ? "border-l p-4 sm:border-l-0" : "p-4"}>
-              <dt className="text-muted-foreground text-xs">{s.label}</dt>
-              <dd className="text-xl font-semibold tabular-nums">{s.value}</dd>
-              <dd className="text-muted-foreground text-xs">{s.sub}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="flex justify-end border-t px-2 py-1">
-          <Button asChild variant="ghost" size="sm">
-            <Link href={`/analytics?campaign=${campaign.id}`}>
-              Full analytics <ArrowRight aria-hidden />
-            </Link>
-          </Button>
-        </div>
-      </section>
+      <Suspense fallback={<SectionSkeleton label="campaign performance" className="h-28" />}>
+        <CampaignStats campaignId={campaign.id} />
+      </Suspense>
 
-      <UrlTabs defaultValue="rules" values={["rules", "settings"]} className="gap-4">
+      <UrlTabs defaultValue="rules" values={["rules", "settings"]} shallow className="gap-4">
         <TabsList>
           <TabsTrigger value="rules">
             <Zap aria-hidden /> Rules ({rules.length})
@@ -172,6 +131,54 @@ export default async function CampaignPage({
         </TabsContent>
       </UrlTabs>
     </div>
+  );
+}
+
+/** Performance metrics are secondary to editing rules; they stream independently. */
+async function CampaignStats({ campaignId }: { campaignId: string }) {
+  const range = resolveRange({ range: "30d" }, new Date(), await getDashboardTimeZone());
+  const kpis = await getKpis({ range, campaignId });
+  const stats = [
+    { label: "Comments", value: formatNumber(kpis.comments), sub: "last 30 days" },
+    {
+      label: "Matched",
+      value: formatNumber(kpis.matched),
+      sub: rate(pct(kpis.matched, kpis.comments), "match rate"),
+    },
+    {
+      label: "Replies sent",
+      value: formatNumber(kpis.repliesSent),
+      sub: rate(pct(kpis.repliesSent, kpis.repliesSent + kpis.repliesFailed), "success"),
+    },
+    {
+      label: "DMs sent",
+      value: formatNumber(kpis.dmsSent),
+      sub: rate(pct(kpis.dmsSent, kpis.dmsSent + kpis.dmsFailed), "success"),
+    },
+  ];
+
+  return (
+    <section aria-labelledby="campaign-stats" className="rounded-xl border">
+      <h2 id="campaign-stats" className="sr-only">
+        Performance, last 30 days
+      </h2>
+      <dl className="grid grid-cols-2 divide-y sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        {stats.map((s, i) => (
+          <div key={s.label} className={i % 2 === 1 ? "border-l p-4 sm:border-l-0" : "p-4"}>
+            <dt className="text-muted-foreground text-xs">{s.label}</dt>
+            <dd className="text-xl font-semibold tabular-nums">{s.value}</dd>
+            <dd className="text-muted-foreground text-xs">{s.sub}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex justify-end border-t px-2 py-1">
+        <Button asChild variant="ghost" size="sm">
+          <Link href={`/analytics?campaign=${campaignId}`}>
+            Full analytics <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+      </div>
+    </section>
   );
 }
 

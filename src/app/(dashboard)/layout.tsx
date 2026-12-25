@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { requireUser } from "@/server/auth/guard";
-import { getActiveAccount } from "@/server/instagram/account";
-import { getSettings } from "@/server/settings";
+import { getDashboardAccount, getDashboardSettings } from "@/server/dashboard-data";
 import { logger } from "@/server/log";
 import { serverRegion, timed } from "@/server/diagnostics";
 
@@ -17,10 +16,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // points at database latency (region mismatch or a cold connection), not at the page itself.
   const { result, durationMs } = await timed(async () => {
     const user = await requireUser();
-    const [account, s] = await Promise.all([
-      getActiveAccount(),
-      getSettings(["processing.enabled", "processing.mode"]),
-    ]);
+    const [account, s] = await Promise.all([getDashboardAccount(), getDashboardSettings()]);
     return { user, account, s };
   });
   const { user, account, s } = result;

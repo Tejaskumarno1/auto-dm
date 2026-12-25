@@ -9,11 +9,8 @@ import { FlashToast, type Flash } from "@/components/flash-toast";
 import { InstagramIcon } from "@/components/icons";
 import { appUrl } from "@/env";
 import { requireUser } from "@/server/auth/guard";
-import { listApiKeys } from "@/server/api-keys";
-import { getActiveAccount } from "@/server/instagram/account";
+import { loadSettingsPageData, resolveSettingsTab, SETTINGS_TABS } from "@/server/dashboard-data";
 import { oauthRedirectUri } from "@/server/instagram/oauth";
-import { hasAnyDelivery } from "@/server/repos/deliveries";
-import { getPublicSettings } from "@/server/settings";
 import { AccountTab } from "./account-tab";
 import { InstagramTab } from "./instagram-tab";
 import { WebhookDiagnosticsPanel } from "./webhook-diagnostics-panel";
@@ -25,12 +22,11 @@ import { AboutTab, AboutTabSkeleton, AboutUpdateMarker } from "./about-tab";
 
 export const metadata: Metadata = { title: "Settings" };
 
-const TABS = ["account", "instagram", "processing", "n8n", "about"] as const;
-
 const OAUTH_ERRORS: Record<string, string> = {
   missing_app_credentials: "Add your Meta App ID and App Secret first.",
   missing_configuration: "Add your Facebook Login for Business configuration ID first.",
-  multiple_accounts: "This AutoDM setup connects one Instagram account. Share exactly one account in the Meta configuration, then reconnect.",
+  multiple_accounts:
+    "This AutoDM setup connects one Instagram account. Share exactly one account in the Meta configuration, then reconnect.",
   access_denied: "Instagram authorization was cancelled.",
   invalid_state: "The connection request expired or was tampered with. Please try again.",
   missing_code: "Instagram didn't return an authorization code. Please try again.",
@@ -44,14 +40,15 @@ export default async function SettingsPage({
 }: {
   searchParams: Promise<{ tab?: string; connected?: string; error?: string; warning?: string }>;
 }) {
-  const user = await requireUser();
-  const [sp, settings, account, apiKeys, anyDelivery] = await Promise.all([
-    searchParams,
-    getPublicSettings(),
-    getActiveAccount(),
-    listApiKeys(),
-    hasAnyDelivery(),
-  ]);
+  const [user, sp] = await Promise.all([requireUser(), searchParams]);
+  const tab = resolveSettingsTab(sp.tab);
+  const instagram = tab === "instagram";
+  // Hidden Radix panels are still evaluated on the server if passed as children.
+  // Render only the selected panel, so Account never waits on unrelated services.
+  const { settings, account, meta, apiKeys, anyDelivery } = await loadSettingsPageData(
+    tab,
+    sp.connected === "1",
+  );
 
   const flashes: Flash[] = [];
   if (sp.connected === "1")
@@ -80,7 +77,7 @@ export default async function SettingsPage({
     <div className="grid grid-cols-1 gap-6">
       <FlashToast flashes={flashes} clearParams={["connected", "error", "warning"]} />
       <PageHeader title="Settings" description="Account, Instagram connection and automation behaviour." />
-      <UrlTabs defaultValue="account" values={TABS} className="gap-6">
+      <UrlTabs defaultValue="account" values={SETTINGS_TABS} className="gap-6">
         <div className="overflow-x-auto">
           <TabsList className="w-max min-w-full sm:min-w-0">
             <TabsTrigger value="account">
@@ -97,78 +94,90 @@ export default async function SettingsPage({
             </TabsTrigger>
             <TabsTrigger value="about">
               <Info className="hidden sm:block" aria-hidden /> About
-              <Suspense fallback={null}>
-                <AboutUpdateMarker />
-              </Suspense>
+              {tab === "about" ? (
+                <Suspense fallback={null}>
+                  <AboutUpdateMarker />
+                </Suspense>
+              ) : null}
             </TabsTrigger>
           </TabsList>
         </div>
-        <TabsContent value="account">
-          <AccountTab
-            username={user.username}
-            operatorName={settings["general.operatorName"].value ?? ""}
-            contactEmail={settings["general.contactEmail"].value ?? ""}
-          />
-        </TabsContent>
-        <TabsContent value="instagram">
-          <InstagramTab
-            appId={settings["meta.appId"].value ?? ""}
-            configId={settings["meta.configId"].value ?? ""}
-            appSecretConfigured={settings["meta.appSecret"].configured}
-            account={
-              account
-                ? {
-                    username: account.username,
-                    name: account.name,
-                    profilePictureUrl: account.profilePictureUrl,
-                    tokenExpiresAt: account.tokenExpiresAt,
-                    tokenDaysLeft: account.tokenExpiresAt ? daysUntil(account.tokenExpiresAt) : null,
-                    tokenType: account.tokenType,
-                  }
-                : null
-            }
-            webhookUrl={`${base}/api/webhooks/instagram`}
-            redirectUri={oauthRedirectUri()}
-            receivedEvents={anyDelivery}
-            mode={settings["processing.mode"].value ?? "webhook"}
-            metaReview={{
-              privacyPolicy: `${base}/privacy`,
-              termsOfService: `${base}/terms`,
-              dataDeletionInstructions: `${base}/data-deletion`,
-              deauthorizeCallback: `${base}/api/instagram/deauthorize`,
-              dataDeletionCallback: `${base}/api/instagram/data-deletion`,
-            }}
-            contactConfigured={
-              !!settings["general.operatorName"].value && !!settings["general.contactEmail"].value
-            }
-          />
-          <Suspense fallback={<p className="text-muted-foreground text-sm">Loading webhook diagnostics…</p>}>
-            <WebhookDiagnosticsPanel
-              accountConnected={!!account}
+        {tab === "account" ? (
+          <TabsContent value="account">
+            <AccountTab
+              username={user.username}
+              operatorName={settings["general.operatorName"] ?? ""}
+              contactEmail={settings["general.contactEmail"] ?? ""}
+            />
+          </TabsContent>
+        ) : null}
+        {instagram && meta ? (
+          <TabsContent value="instagram">
+            <InstagramTab
+              appId={meta.appId ?? ""}
+              configId={meta.configId ?? ""}
+              appSecretConfigured={meta.appSecretConfigured}
+              account={
+                account
+                  ? {
+                      username: account.username,
+                      name: account.name,
+                      profilePictureUrl: account.profilePictureUrl,
+                      tokenExpiresAt: account.tokenExpiresAt,
+                      tokenDaysLeft: account.tokenExpiresAt ? daysUntil(account.tokenExpiresAt) : null,
+                      tokenType: account.tokenType,
+                    }
+                  : null
+              }
               webhookUrl={`${base}/api/webhooks/instagram`}
-              mode={settings["processing.mode"].value ?? "webhook"}
-              subscription={settings["webhook.subscription"].value ?? null}
+              redirectUri={oauthRedirectUri()}
+              receivedEvents={anyDelivery}
+              mode={settings["processing.mode"] ?? "webhook"}
+              metaReview={{
+                privacyPolicy: `${base}/privacy`,
+                termsOfService: `${base}/terms`,
+                dataDeletionInstructions: `${base}/data-deletion`,
+                deauthorizeCallback: `${base}/api/instagram/deauthorize`,
+                dataDeletionCallback: `${base}/api/instagram/data-deletion`,
+              }}
+              contactConfigured={!!settings["general.operatorName"] && !!settings["general.contactEmail"]}
             />
-          </Suspense>
-        </TabsContent>
-        <TabsContent value="processing">
-          <div className="grid gap-6">
-            <ProcessingTab
-              mode={settings["processing.mode"].value ?? "webhook"}
-              enabled={settings["processing.enabled"].value ?? true}
-            />
-            <RetentionCard retentionDays={settings["processing.retentionDays"].value ?? 365} />
-            <TimeZoneCard timeZone={settings["general.timezone"].value ?? "UTC"} />
-          </div>
-        </TabsContent>
-        <TabsContent value="n8n">
-          <N8nTab keys={apiKeys} appUrl={base} mode={settings["processing.mode"].value ?? "webhook"} />
-        </TabsContent>
-        <TabsContent value="about">
-          <Suspense fallback={<AboutTabSkeleton />}>
-            <AboutTab timeZone={settings["general.timezone"].value ?? "UTC"} />
-          </Suspense>
-        </TabsContent>
+            <Suspense
+              fallback={<p className="text-muted-foreground text-sm">Loading webhook diagnostics…</p>}
+            >
+              <WebhookDiagnosticsPanel
+                accountConnected={!!account}
+                webhookUrl={`${base}/api/webhooks/instagram`}
+                mode={settings["processing.mode"] ?? "webhook"}
+                subscription={meta.subscription}
+              />
+            </Suspense>
+          </TabsContent>
+        ) : null}
+        {tab === "processing" ? (
+          <TabsContent value="processing">
+            <div className="grid gap-6">
+              <ProcessingTab
+                mode={settings["processing.mode"] ?? "webhook"}
+                enabled={settings["processing.enabled"] ?? true}
+              />
+              <RetentionCard retentionDays={settings["processing.retentionDays"] ?? 365} />
+              <TimeZoneCard timeZone={settings["general.timezone"] ?? "UTC"} />
+            </div>
+          </TabsContent>
+        ) : null}
+        {tab === "n8n" ? (
+          <TabsContent value="n8n">
+            <N8nTab keys={apiKeys} appUrl={base} mode={settings["processing.mode"] ?? "webhook"} />
+          </TabsContent>
+        ) : null}
+        {tab === "about" ? (
+          <TabsContent value="about">
+            <Suspense fallback={<AboutTabSkeleton />}>
+              <AboutTab timeZone={settings["general.timezone"] ?? "UTC"} />
+            </Suspense>
+          </TabsContent>
+        ) : null}
       </UrlTabs>
     </div>
   );

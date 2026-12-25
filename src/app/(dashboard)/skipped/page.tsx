@@ -17,9 +17,8 @@ import { requireUser } from "@/server/auth/guard";
 import { manualRuleCandidates, manualSendBlocker, preselectRuleId } from "@/server/engine/manual";
 import { isPostSpecific, targetsMedia, type CampaignWithRules } from "@/server/engine/pick";
 import { loadActiveCampaigns } from "@/server/engine/resolve";
-import { getActiveAccount } from "@/server/instagram/account";
+import { getDashboardAccount, getDashboardSettings } from "@/server/dashboard-data";
 import { listSkippedDeliveries, type SkippedRow } from "@/server/repos/deliveries";
-import { getSetting } from "@/server/settings";
 
 export const metadata: Metadata = { title: "Skipped comments" };
 
@@ -85,12 +84,19 @@ export default async function SkippedPage({
   await requireUser();
   const filters = skippedFiltersSchema.parse(await searchParams);
   const now = new Date();
-  const [{ items, total }, account, enabled] = await Promise.all([
+  const accountPromise = getDashboardAccount();
+  // Start loading matching campaigns as soon as the account is ready, rather than
+  // waiting for the paginated deliveries and settings queries to complete first.
+  const activePromise = accountPromise.then((account) =>
+    account ? loadActiveCampaigns({ accountId: account.id, now }) : [],
+  );
+  const [{ items, total }, account, settings, active] = await Promise.all([
     listSkippedDeliveries(filters),
-    getActiveAccount(),
-    getSetting("processing.enabled"),
+    accountPromise,
+    getDashboardSettings(),
+    activePromise,
   ]);
-  const active = account ? await loadActiveCampaigns({ accountId: account.id, now }) : [];
+  const enabled = settings["processing.enabled"];
   const postCampaigns = active
     .filter((c) => isPostSpecific(c.campaign))
     .map((c) => ({ id: c.campaign.id, name: c.campaign.name }));

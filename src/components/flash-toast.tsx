@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
 export type Flash = { type: "success" | "error" | "info" | "warning"; message: string; description?: string };
@@ -11,7 +11,6 @@ export type Flash = { type: "success" | "error" | "info" | "warning"; message: s
  * given query params so a reload doesn't repeat them.
  */
 export function FlashToast({ flashes, clearParams }: { flashes: Flash[]; clearParams: string[] }) {
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const shown = useRef(false);
@@ -23,8 +22,8 @@ export function FlashToast({ flashes, clearParams }: { flashes: Flash[]; clearPa
     const next = new URLSearchParams(params.toString());
     clearParams.forEach((p) => next.delete(p));
     const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [flashes, clearParams, params, pathname, router]);
+    window.history.replaceState(null, "", (qs ? `${pathname}?${qs}` : pathname) + window.location.hash);
+  }, [flashes, clearParams, params, pathname]);
 
   return null;
 }

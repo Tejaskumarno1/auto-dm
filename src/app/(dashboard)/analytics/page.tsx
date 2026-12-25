@@ -10,7 +10,7 @@ import { SectionSkeleton } from "@/components/section-skeleton";
 import { analyticsFiltersSchema, resolveRange } from "@/lib/validation/analytics";
 import { cn } from "@/lib/utils";
 import { requireUser } from "@/server/auth/guard";
-import { getTimeZone } from "@/server/settings";
+import { getDashboardTimeZone } from "@/server/dashboard-data";
 import { listCampaignOptions } from "@/server/repos/campaigns";
 import {
   getDailySeries,
@@ -48,7 +48,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const startedAt = startTimer();
   // The time zone is not sensitive and nothing renders before requireUser() resolves, so both go out
   // together (the session lookup is also memoized from the layout).
-  const [, sp, timeZone] = await Promise.all([requireUser(), searchParams, getTimeZone()]);
+  const [, sp, timeZone] = await Promise.all([requireUser(), searchParams, getDashboardTimeZone()]);
   const filters = analyticsFiltersSchema.parse(sp);
   const range = resolveRange(filters, new Date(), timeZone);
   const scope = { range, campaignId: filters.campaign };
