@@ -83,13 +83,21 @@ export async function studioCampaigns(offset = 0) {
   const account = await getActiveAccount();
   if (!account) return { campaigns: [], hasMore: false };
   const rows = await db
-    .select()
+    .select({
+      campaign: campaigns,
+      ruleCount: sql<number>`(select count(*)::int from ${rules} where ${rules.campaignId} = ${campaigns.id})`,
+    })
     .from(campaigns)
     .where(eq(campaigns.accountId, account.id))
     .orderBy(desc(campaigns.createdAt))
     .limit(101)
     .offset(offset);
-  return { campaigns: rows.slice(0, 100).map(campaignView), hasMore: rows.length > 100 };
+  return {
+    campaigns: rows
+      .slice(0, 100)
+      .map(({ campaign, ruleCount }) => ({ ...campaignView(campaign), ruleCount })),
+    hasMore: rows.length > 100,
+  };
 }
 export async function studioCampaignDetail(id: string) {
   const account = await activeAccount(false);
