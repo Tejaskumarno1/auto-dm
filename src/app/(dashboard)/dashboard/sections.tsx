@@ -189,39 +189,69 @@ export async function StatsSection({ stats }: { stats: Promise<DashboardStats> }
     },
   ];
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      {cards.map((c) => {
-        const Icon = c.icon;
-        const body = (
-          <Card className="h-full gap-3 py-5">
-            <CardHeader className="px-5">
-              <CardDescription className="flex items-center justify-between gap-2 text-sm">
-                <span>{c.label}</span>
-                <span className={cn("flex size-8 items-center justify-center rounded-md", c.tone)}>
-                  <Icon className="size-4" aria-hidden />
-                </span>
-              </CardDescription>
-              <CardTitle className="text-2xl font-semibold tabular-nums sm:text-3xl">
-                {formatNumber(c.value)}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-5">
-              <p className="text-muted-foreground text-xs">{c.sub}</p>
-            </CardContent>
-          </Card>
-        );
-        return c.href ? (
-          <Link
-            key={c.label}
-            href={c.href}
-            className="focus-visible:ring-ring/50 rounded-xl transition-transform outline-none hover:-translate-y-0.5 focus-visible:ring-[3px] motion-reduce:hover:translate-y-0"
-          >
-            {body}
-          </Link>
-        ) : (
-          <div key={c.label}>{body}</div>
-        );
-      })}
+    <div className="grid gap-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map((c) => {
+          const Icon = c.icon;
+          const body = (
+            <Card className="h-full gap-3 py-5">
+              <CardHeader className="px-5">
+                <CardDescription className="flex items-center justify-between gap-2 text-sm">
+                  <span>{c.label}</span>
+                  <span className={cn("flex size-8 items-center justify-center rounded-md", c.tone)}>
+                    <Icon className="size-4" aria-hidden />
+                  </span>
+                </CardDescription>
+                <CardTitle className="text-2xl font-semibold tabular-nums sm:text-3xl">
+                  {formatNumber(c.value)}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-5">
+                <p className="text-muted-foreground text-xs">{c.sub}</p>
+              </CardContent>
+            </Card>
+          );
+          return c.href ? (
+            <Link
+              key={c.label}
+              href={c.href}
+              className="focus-visible:ring-ring/50 rounded-xl transition-transform outline-none hover:-translate-y-0.5 focus-visible:ring-[3px] motion-reduce:hover:translate-y-0"
+            >
+              {body}
+            </Link>
+          ) : (
+            <div key={c.label}>{body}</div>
+          );
+        })}
+      </div>
+      {s.oldReceived7d + s.oldProcessing7d + s.partial7d > 0 ? (
+        <Card className="border-warning/40 gap-2 p-4">
+          <h3 className="text-warning flex items-center gap-2 font-medium">
+            <AlertTriangle className="size-4" aria-hidden /> Review incomplete deliveries
+          </h3>
+          <p className="text-muted-foreground text-xs">
+            Last 7 days: automatic comments created over 5 minutes ago that remain unfinished; check outcomes
+            before resending anything.
+          </p>
+          <div className="flex flex-wrap gap-3 text-sm">
+            {s.oldReceived7d > 0 ? (
+              <Link className="underline" href="/activity?status=received">
+                {s.oldReceived7d} received
+              </Link>
+            ) : null}
+            {s.oldProcessing7d > 0 ? (
+              <Link className="underline" href="/activity?status=processing">
+                {s.oldProcessing7d} processing
+              </Link>
+            ) : null}
+            {s.partial7d > 0 ? (
+              <Link className="underline" href="/activity?status=partial">
+                {s.partial7d} partial outcomes
+              </Link>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
     </div>
   );
 }

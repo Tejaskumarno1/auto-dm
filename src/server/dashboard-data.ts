@@ -17,6 +17,7 @@ export const getDashboardCampaign = cache(getCampaign);
 export const getDashboardSettings = cache(() =>
   getSettings([
     "processing.enabled",
+    "webhook.subscription",
     "processing.mode",
     "processing.retentionDays",
     "general.timezone",
@@ -30,12 +31,11 @@ export const getDashboardTimeZone = async () =>
 
 /** Fetch Meta-specific settings only for the setup checklist or Instagram tab. */
 export const getDashboardMetaSettings = cache(async () => {
-  const s = await getSettings(["meta.appId", "meta.configId", "meta.appSecret", "webhook.subscription"]);
+  const s = await getSettings(["meta.appId", "meta.configId", "meta.appSecret"]);
   return {
     appId: s["meta.appId"],
     configId: s["meta.configId"],
     appSecretConfigured: s["meta.appSecret"] !== undefined,
-    subscription: s["webhook.subscription"] ?? null,
   };
 });
 
@@ -58,5 +58,12 @@ export async function loadSettingsPageData(tab: SettingsTab, connectedFlash: boo
     instagram ? hasAnyDelivery() : false,
     tab === "studio" ? getSetting("studio.apiKeyHash").then(Boolean) : false,
   ]);
-  return { settings, account, meta, apiKeys, anyDelivery, studioKeyConfigured };
+  return {
+    settings,
+    account,
+    meta: meta ? { ...meta, subscription: settings["webhook.subscription"] ?? null } : null,
+    apiKeys,
+    anyDelivery,
+    studioKeyConfigured,
+  };
 }

@@ -39,7 +39,8 @@ async function getSetupState(recent: ReturnType<typeof recentDeliveries>): Promi
   ]);
   return {
     credentials: !!settings.appId && !!settings.configId && settings.appSecretConfigured,
-    account: !!account,
+    account:
+      !!account?.accessTokenEnc && (!account.tokenExpiresAt || account.tokenExpiresAt.getTime() > Date.now()),
     webhook: anyDelivery,
     campaign: campaignCount > 0,
   };

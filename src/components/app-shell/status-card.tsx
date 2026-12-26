@@ -2,15 +2,18 @@ import Link from "next/link";
 import { PauseCircle, PlayCircle } from "lucide-react";
 import { InstagramIcon } from "@/components/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { type ConnectionHealth, webhookSubscriptionHealth } from "@/lib/connection-health";
 import { cn } from "@/lib/utils";
 
 export type ShellStatus = {
-  account: { username: string; profilePictureUrl: string | null } | null;
+  account: { username: string; profilePictureUrl: string | null; health: ConnectionHealth } | null;
+  subscription: { ok: boolean; at: string } | null;
   processingEnabled: boolean;
   mode: "webhook" | "n8n";
 };
 
 export function StatusCard({ status, onNavigate }: { status: ShellStatus; onNavigate?: () => void }) {
+  const webhook = webhookSubscriptionHealth(status.mode, status.subscription);
   return (
     <div className="bg-background/60 grid gap-3 rounded-lg border p-3 text-sm">
       {status.account ? (
@@ -25,7 +28,17 @@ export function StatusCard({ status, onNavigate }: { status: ShellStatus; onNavi
           </Avatar>
           <div className="min-w-0">
             <p className="truncate font-medium">@{status.account.username}</p>
-            <p className="text-muted-foreground text-xs">Instagram connected</p>
+            <Link
+              href="/settings?tab=instagram"
+              onClick={onNavigate}
+              className={cn(
+                "block text-xs underline-offset-2 hover:underline",
+                status.account.health.needsAttention ? "text-warning" : "text-muted-foreground",
+              )}
+            >
+              {status.account.health.label}
+            </Link>
+            <p className="text-muted-foreground text-[11px]">{status.account.health.detail}</p>
           </div>
         </div>
       ) : (
@@ -38,6 +51,19 @@ export function StatusCard({ status, onNavigate }: { status: ShellStatus; onNavi
           <span>Instagram not connected</span>
         </Link>
       )}
+      {status.account ? (
+        <Link
+          href="/settings?tab=instagram#webhook-diagnostics"
+          onClick={onNavigate}
+          className={cn(
+            "rounded-sm text-xs",
+            webhook.needsAttention ? "text-warning" : "text-muted-foreground",
+          )}
+        >
+          <span className="font-medium">{webhook.label}</span>
+          <span className="block text-[11px]">{webhook.detail}</span>
+        </Link>
+      ) : null}
       <Link
         href="/settings?tab=processing"
         onClick={onNavigate}

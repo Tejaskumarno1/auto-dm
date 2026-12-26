@@ -42,6 +42,9 @@ describe("selective dashboard settings reads", () => {
   it("loads Instagram data but not n8n keys when Instagram is opened", async () => {
     const data = await loadSettingsPageData("instagram", false);
     expect(mocks.getSettings).toHaveBeenCalledTimes(2);
+    expect(
+      mocks.getSettings.mock.calls.filter(([keys]) => keys.includes("webhook.subscription")),
+    ).toHaveLength(1);
     expect(mocks.getActiveAccount).toHaveBeenCalledTimes(1);
     expect(mocks.hasAnyDelivery).toHaveBeenCalledTimes(1);
     expect(mocks.listApiKeys).not.toHaveBeenCalled();

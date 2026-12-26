@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { instagramConnectionHealth } from "@/lib/connection-health";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { requireUser } from "@/server/auth/guard";
 import { getDashboardAccount, getDashboardSettings } from "@/server/dashboard-data";
@@ -27,10 +28,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
       username={user.username}
       status={{
         account: account
-          ? { username: account.username, profilePictureUrl: account.profilePictureUrl }
+          ? {
+              username: account.username,
+              profilePictureUrl: account.profilePictureUrl,
+              health: instagramConnectionHealth(!!account.accessTokenEnc, account.tokenExpiresAt),
+            }
           : null,
         processingEnabled: s["processing.enabled"] ?? true,
         mode: s["processing.mode"] ?? "webhook",
+        subscription: s["webhook.subscription"]
+          ? { ok: s["webhook.subscription"].ok, at: s["webhook.subscription"].at }
+          : null,
       }}
     >
       {children}
