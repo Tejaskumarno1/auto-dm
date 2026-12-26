@@ -6,7 +6,7 @@ import { fail, ok } from "@/lib/action-result";
 import { campaignSchema } from "@/lib/validation/campaign";
 import { authedAction } from "@/server/actions/safe-action";
 import { AppError } from "@/server/errors";
-import { getActiveAccount, listMedia, type MediaPage } from "@/server/instagram/account";
+import { getActiveAccount, listMediaForAccount, type MediaPage } from "@/server/instagram/account";
 import { logger } from "@/server/log";
 import { createCampaign, deleteCampaign, setCampaignActive, updateCampaign } from "@/server/repos/campaigns";
 
@@ -72,7 +72,7 @@ export const listMediaAction = authedAction(
     const account = await getActiveAccount();
     if (!account) return ok<MediaPickerResult>({ connected: false });
     try {
-      const page = await listMedia({ limit: 24, after: after ?? undefined });
+      const page = await listMediaForAccount(account, { limit: 24, after: after ?? undefined });
       return ok<MediaPickerResult>({ connected: true, ...page });
     } catch (err) {
       log.warn("media.list_failed", { err });

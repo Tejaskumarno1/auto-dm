@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { campaigns, deliveries, rules, type Campaign, type Rule } from "@/server/db/schema";
-import { getActiveAccount, listMedia, type MediaItem } from "@/server/instagram/account";
+import { getActiveAccount, listMediaForAccount, type MediaItem } from "@/server/instagram/account";
 import { getSetting, getTimeZone } from "@/server/settings";
 import { addDaysYmd, ymdInZone, zonedMidnight } from "@/lib/timezone";
 import { AppError } from "@/server/errors";
@@ -126,7 +126,7 @@ export async function studioCreateDraft(draft: StudioDraft) {
   const data = draft.rule ? studioRuleData(draft.rule) : null;
   let chosen: MediaItem | undefined;
   if (draft.mediaCursor !== undefined) {
-    const page = await listMedia({ limit: 24, after: draft.mediaCursor });
+    const page = await listMediaForAccount(account, { limit: 24, after: draft.mediaCursor });
     chosen = page.items.find((item) => item.id === draft.mediaId);
     if (!chosen || (await getActiveAccount())?.id !== account.id)
       throw new AppError("CONFLICT", "Select this media again from the connected Instagram account");
@@ -230,7 +230,7 @@ export async function studioSetCampaignActive(id: string, active: boolean) {
 
 export async function studioMedia(cursor: string | null) {
   const account = await activeAccount();
-  const page = await listMedia({ limit: 24, after: cursor });
+  const page = await listMediaForAccount(account, { limit: 24, after: cursor });
   if ((await getActiveAccount())?.id !== account.id)
     throw new AppError("CONFLICT", "Instagram account changed. Reload media.");
   return {

@@ -143,6 +143,18 @@ export interface MediaPage {
 export async function listMedia(opts: { limit?: number; after?: string | null } = {}): Promise<MediaPage> {
   const account = await getActiveAccount();
   if (!account) throw new Error("No Instagram account connected");
+  return listMediaForAccount(account, opts);
+}
+
+/**
+ * Reuse an account already checked by a server-side caller. No cache and no
+ * browser-supplied access token; callers with scoped media ownership checks must
+ * still verify the account did not change after fetching.
+ */
+export async function listMediaForAccount(
+  account: Pick<InstagramAccount, "igUserId" | "accessTokenEnc">,
+  opts: { limit?: number; after?: string | null } = {},
+): Promise<MediaPage> {
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 24), 1), 50);
   const page = await graphRequest({
     path: `/${encodeURIComponent(account.igUserId)}/media`,
