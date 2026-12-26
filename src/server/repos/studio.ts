@@ -79,19 +79,23 @@ export async function studioStatus() {
       "Meta Advanced Access for instagram_manage_messages is not approved for this integration.",
   };
 }
-export async function studioCampaigns(offset = 0) {
-  const account = await getActiveAccount();
-  if (!account) return { campaigns: [], hasMore: false };
-  const rows = await db
+// Exported for a query-generation regression; no database is needed to call .toSQL().
+export function studioCampaignListQuery(accountId: string, offset: number) {
+  return db
     .select({
       campaign: campaigns,
-      ruleCount: sql<number>`(select count(*)::int from ${rules} where ${rules.campaignId} = ${campaigns.id})`,
+      ruleCount: sql<number>`(select count(*)::int from "rules" as studio_rule where studio_rule."campaign_id" = "campaigns"."id")`,
     })
     .from(campaigns)
-    .where(eq(campaigns.accountId, account.id))
+    .where(eq(campaigns.accountId, accountId))
     .orderBy(desc(campaigns.createdAt))
     .limit(101)
     .offset(offset);
+}
+export async function studioCampaigns(offset = 0) {
+  const account = await getActiveAccount();
+  if (!account) return { campaigns: [], hasMore: false };
+  const rows = await studioCampaignListQuery(account.id, offset);
   return {
     campaigns: rows
       .slice(0, 100)
