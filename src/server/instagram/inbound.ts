@@ -48,12 +48,38 @@ export function rejectionResult(err: unknown): WebhookRejectReason | "error" {
   return err instanceof WebhookRejectedError ? err.reason : "error";
 }
 
-/** Reads the request body as raw text, enforcing {@link MAX_WEBHOOK_BODY_BYTES}. */
-export async function readRawBody(req: Request): Promise<string | null> {
+/** Bound the exact raw bytes even when Content-Length is missing or dishonest. */
+export async function readRawBytes(req: Request): Promise<Buffer | null> {
   const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > MAX_WEBHOOK_BODY_BYTES) return null;
-  const text = await req.text();
-  return Buffer.byteLength(text, "utf8") > MAX_WEBHOOK_BODY_BYTES ? null : text;
+  if (declared > MAX_WEBHOOK_BODY_BYTES) {
+    void req.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!req.body) return Buffer.alloc(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_WEBHOOK_BODY_BYTES) {
+        void reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks, total);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** Bounded text for signed-request form callbacks (deauthorization/deletion). */
+export async function readRawBody(req: Request): Promise<string | null> {
+  const bytes = await readRawBytes(req);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
 }
 
 /**
@@ -63,7 +89,18 @@ export async function readRawBody(req: Request): Promise<string | null> {
  * UNAUTHORIZED (bad or missing signature).
  */
 export async function authenticateWebhook(req: Request): Promise<AuthenticatedWebhook> {
-  const raw = await readRawBody(req);
+  // A malformed or missing signature cannot be legitimate. Avoid allocating
+  // the body or opening a database connection for that unauthenticated request.
+  const signature = req.headers.get(SIGNATURE_HEADER);
+  if (!signature || !/^sha256=[0-9a-f]{64}$/i.test(signature.trim())) {
+    void req.body?.cancel().catch(() => {});
+    throw new WebhookRejectedError(
+      "signature_invalid",
+      "UNAUTHORIZED",
+      "Invalid or missing X-Hub-Signature-256",
+    );
+  }
+  const raw = await readRawBytes(req);
   if (raw === null) throw new WebhookRejectedError("too_large", "VALIDATION", "Payload too large");
   const appSecret = await getSetting("meta.appSecret");
   if (!appSecret) {
@@ -73,14 +110,19 @@ export async function authenticateWebhook(req: Request): Promise<AuthenticatedWe
       "Instagram app secret is not configured",
     );
   }
-  if (!verifySignature(raw, req.headers.get(SIGNATURE_HEADER), appSecret)) {
+  if (!verifySignature(raw, signature, appSecret)) {
     throw new WebhookRejectedError(
       "signature_invalid",
       "UNAUTHORIZED",
       "Invalid or missing X-Hub-Signature-256",
     );
   }
-  const payload = parseWebhookPayload(raw);
+  let payload: ReturnType<typeof parseWebhookPayload> = null;
+  try {
+    payload = parseWebhookPayload(new TextDecoder("utf-8", { fatal: true }).decode(raw));
+  } catch {
+    // Signed malformed UTF-8 is not a valid JSON payload.
+  }
   if (!payload) throw new WebhookRejectedError("invalid_payload", "VALIDATION", "Invalid webhook payload");
   const events = extractCommentEvents(payload);
   const postbacks = extractPostbackEvents(payload);
