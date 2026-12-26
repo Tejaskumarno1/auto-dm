@@ -5,6 +5,12 @@ import { decrypt, encrypt } from "@/server/crypto";
 import { db, retryable } from "@/server/db/client";
 import { instagramAccounts, type InstagramAccount } from "@/server/db/schema";
 import { graphId, graphRequest } from "./graph";
+import { logger } from "@/server/log";
+
+const mediaLog = logger("media");
+export const MEDIA_READ_TIMEOUT_MS = 4000;
+export const MEDIA_READ_RETRIES = 1;
+const SLOW_MEDIA_READ_MS = 1500;
 
 
 /** The connected (active) Instagram account, or `null` when none is connected. */
@@ -156,6 +162,7 @@ export async function listMediaForAccount(
   opts: { limit?: number; after?: string | null } = {},
 ): Promise<MediaPage> {
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 24), 1), 50);
+  const started = performance.now();
   const page = await graphRequest({
     path: `/${encodeURIComponent(account.igUserId)}/media`,
     accessToken: getAccessToken(account),
@@ -165,7 +172,20 @@ export async function listMediaForAccount(
       after: opts.after ?? undefined,
     },
     schema: mediaPageSchema,
-  });
+    // Interactive read only. Keep the global send/mutation retry policy unchanged.
+    timeoutMs: MEDIA_READ_TIMEOUT_MS,
+    retries: MEDIA_READ_RETRIES,
+  }).then(
+    (result) => {
+      const durationMs = Math.round(performance.now() - started);
+      if (durationMs >= SLOW_MEDIA_READ_MS) mediaLog.warn("media.read_slow", { durationMs, limit, nextPage: !!opts.after });
+      return result;
+    },
+    (err: unknown) => {
+      mediaLog.warn("media.read_failed", { durationMs: Math.round(performance.now() - started), limit, nextPage: !!opts.after, errorType: err instanceof Error ? err.name : "unknown" });
+      throw err;
+    },
+  );
   return {
     items: page.data.map((m) => ({
       id: m.id,

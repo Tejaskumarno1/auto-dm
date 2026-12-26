@@ -42,6 +42,8 @@ describe("listMediaForAccount", () => {
     expect(graphRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         path: "/9999/media",
+        timeoutMs: 4000,
+        retries: 1,
         accessToken: "decoded-fixture",
         query: expect.objectContaining({ limit: 50, after: "cursor" }),
       }),

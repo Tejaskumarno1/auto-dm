@@ -28,7 +28,11 @@ export const WEBHOOK_RESULT_META: Record<
   WebhookRequestResult,
   { label: string; tone: BadgeTone; help: string }
 > = {
-  accepted: { label: "Accepted", tone: "success", help: "Signature valid; comments were processed." },
+  accepted: {
+    label: "Accepted",
+    tone: "success",
+    help: "Signature valid; webhook accepted. Check Activity for final delivery outcomes.",
+  },
   signature_invalid: {
     label: "Signature invalid",
     tone: "danger",

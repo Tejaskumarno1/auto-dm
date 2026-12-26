@@ -67,7 +67,9 @@ export async function POST(req: NextRequest) {
   log.info("webhook.received", { entries, events: events.length, postbacks: postbacks.length, durationMs });
   if (unrecognized.length > 0) log.info("webhook.unrecognized", { shape: unrecognized });
   after(async () => {
-    await recordWebhookRequest({
+    // Diagnostics are best effort: don't make their account lookup/insert/prune
+    // serially delay the real response work within this function's time budget.
+    const diagnostic = recordWebhookRequest({
       kind: "delivery",
       source: "direct",
       result: "accepted",
@@ -77,23 +79,27 @@ export async function POST(req: NextRequest) {
       commentEvents: events.length,
       durationMs,
     });
-    if (postbacks.length > 0) {
-      // Follow gate button taps. Never throws (failures are logged per event).
-      const outcomes = await handleFollowGatePostbacks(postbacks, { log });
-      log.info("webhook.postbacks_processed", { postbacks: outcomes.length, outcomes });
-    }
-    if (events.length === 0) return;
-    const t0 = Date.now();
     try {
-      const results = await processCommentEvents(events, { source: "webhook", log });
-      log.info("webhook.processed", {
-        events: results.length,
-        statuses: results.map((r) => r.status),
-        durationMs: Date.now() - t0,
-      });
-    } catch (err) {
-      // Only an infrastructure failure (e.g. DB outage) gets here; never log the payload.
-      log.error("webhook.processing_failed", { err, durationMs: Date.now() - t0 });
+      if (postbacks.length > 0) {
+        // Follow gate button taps. Never throws (failures are logged per event).
+        const outcomes = await handleFollowGatePostbacks(postbacks, { log });
+        log.info("webhook.postbacks_processed", { postbacks: outcomes.length, outcomes });
+      }
+      if (events.length === 0) return;
+      const t0 = Date.now();
+      try {
+        const results = await processCommentEvents(events, { source: "webhook", log });
+        log.info("webhook.processed", {
+          events: results.length,
+          statuses: results.map((r) => r.status),
+          durationMs: Date.now() - t0,
+        });
+      } catch (err) {
+        // Only an infrastructure failure (e.g. DB outage) gets here; never log the payload.
+        log.error("webhook.processing_failed", { err, durationMs: Date.now() - t0 });
+      }
+    } finally {
+      await diagnostic;
     }
   });
   return NextResponse.json({ received: events.length }, { headers: noStore() });

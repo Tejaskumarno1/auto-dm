@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { campaigns, rules } from "@/server/db/schema";
 import {
@@ -61,28 +61,30 @@ function activeCampaignCond(accountId: string, now: Date): SQL | undefined {
   );
 }
 
+/** Group a left-joined result in one pass; a null rule preserves ruleless campaigns. */
+export function groupCampaignRuleRows(
+  rows: ReadonlyArray<{
+    campaign: CampaignWithRules["campaign"];
+    rule: CampaignWithRules["rules"][number] | null;
+  }>,
+): CampaignWithRules[] {
+  const byId = new Map<string, CampaignWithRules>();
+  for (const { campaign, rule } of rows) {
+    const entry = byId.get(campaign.id) ?? { campaign, rules: [] };
+    if (rule) entry.rules.push(rule);
+    byId.set(campaign.id, entry);
+  }
+  return [...byId.values()];
+}
+
 async function loadCampaignsWithRules(where: SQL | undefined): Promise<CampaignWithRules[]> {
-  const rows = await db.select().from(campaigns).where(where).orderBy(asc(campaigns.createdAt));
-  if (rows.length === 0) return [];
-
-  const ruleRows = await db
-    .select()
-    .from(rules)
-    .where(
-      and(
-        inArray(
-          rules.campaignId,
-          rows.map((c) => c.id),
-        ),
-        eq(rules.isActive, true),
-      ),
-    )
-    .orderBy(asc(rules.createdAt));
-
-  return campaignsForMedia(
-    rows.map((campaign) => ({ campaign, rules: ruleRows.filter((r) => r.campaignId === campaign.id) })),
-    undefined,
-  );
+  const rows = await db
+    .select({ campaign: campaigns, rule: rules })
+    .from(campaigns)
+    .leftJoin(rules, and(eq(rules.campaignId, campaigns.id), eq(rules.isActive, true)))
+    .where(where)
+    .orderBy(asc(campaigns.createdAt), asc(rules.createdAt));
+  return campaignsForMedia(groupCampaignRuleRows(rows), undefined);
 }
 
 /**
